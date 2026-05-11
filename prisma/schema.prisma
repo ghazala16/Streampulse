@@ -1,0 +1,109 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ApiKey {
+  id          String   @id @default(uuid())
+  name        String
+  keyHash     String   @unique
+  prefix      String   // First 8 chars for identification
+  scopes      String[] // e.g. ["events:write", "analytics:read"]
+  rateLimit   Int      @default(1000) // requests per hour
+  isActive    Boolean  @default(true)
+  lastUsedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  events      Event[]
+  auditLogs   AuditLog[]
+
+  @@map("api_keys")
+}
+
+model Event {
+  id          String   @id @default(uuid())
+  type        String   // e.g. "user.login", "payment.completed", "api.error"
+  source      String   // service name that emitted the event
+  severity    Severity @default(INFO)
+  userId      String?
+  sessionId   String?
+  payload     Json
+  metadata    Json?
+  ipAddress   String?
+  userAgent   String?
+  duration    Int?     // ms
+  statusCode  Int?
+  createdAt   DateTime @default(now())
+
+  apiKeyId    String
+  apiKey      ApiKey   @relation(fields: [apiKeyId], references: [id])
+
+  @@index([type, createdAt])
+  @@index([source, createdAt])
+  @@index([userId, createdAt])
+  @@index([severity, createdAt])
+  @@index([createdAt])
+  @@map("events")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  action      String
+  resource    String
+  resourceId  String?
+  details     Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  apiKeyId    String?
+  apiKey      ApiKey?  @relation(fields: [apiKeyId], references: [id])
+
+  @@index([action, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Alert {
+  id           String      @id @default(uuid())
+  name         String
+  description  String?
+  condition    Json        // { metric, operator, threshold, window }
+  channels     Json        // [{ type: "webhook", url: "..." }]
+  isActive     Boolean     @default(true)
+  lastFiredAt  DateTime?
+  fireCount    Int         @default(0)
+  cooldownMins Int         @default(5)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  firings      AlertFiring[]
+
+  @@map("alerts")
+}
+
+model AlertFiring {
+  id          String   @id @default(uuid())
+  alertId     String
+  alert       Alert    @relation(fields: [alertId], references: [id])
+  value       Float
+  threshold   Float
+  resolvedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([alertId, createdAt])
+  @@map("alert_firings")
+}
+
+enum Severity {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+  CRITICAL
+}

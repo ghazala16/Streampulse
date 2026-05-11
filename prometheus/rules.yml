@@ -1,0 +1,80 @@
+groups:
+  - name: streampulse.rules
+    interval: 30s
+    rules:
+      # High error rate
+      - alert: HighErrorRate
+        expr: |
+          (
+            rate(streampulse_http_requests_total{status_code=~"5.."}[5m]) /
+            rate(streampulse_http_requests_total[5m])
+          ) * 100 > 5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP 5xx error rate"
+          description: "Error rate is {{ $value | printf \"%.2f\" }}% over the last 5 minutes."
+
+      # High request latency
+      - alert: HighP95Latency
+        expr: |
+          histogram_quantile(0.95,
+            rate(streampulse_http_request_duration_seconds_bucket[5m])
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "P95 latency exceeded 2s"
+          description: "P95 response time is {{ $value | printf \"%.2f\" }}s."
+
+      # Rate limit spike
+      - alert: HighRateLimitHits
+        expr: rate(streampulse_rate_limit_hits_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of rate-limit rejections"
+          description: "{{ $value | printf \"%.1f\" }} rate limit hits/sec."
+
+      # Redis disconnected
+      - alert: RedisDown
+        expr: streampulse_redis_connected == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is unreachable"
+          description: "StreamPulse cannot connect to Redis."
+
+      # Anomaly detection spike
+      - alert: LoginAnomalySpike
+        expr: rate(streampulse_anomalies_detected_total[10m]) > 5
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High rate of login anomalies detected"
+          description: "{{ $value | printf \"%.1f\" }} anomalies/sec detected."
+
+      # Event ingestion stalled
+      - alert: NoEventsIngested
+        expr: rate(streampulse_events_ingested_total[10m]) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No events ingested in 15 minutes"
+          description: "StreamPulse has not received any events recently."
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: streampulse_node_nodejs_heap_used_bytes / streampulse_node_nodejs_heap_size_total_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node.js heap usage above 90%"
+          description: "Heap usage is at {{ $value | humanizePercentage }}."

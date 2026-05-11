@@ -1,0 +1,92 @@
+version: '3.9'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: streampulse-api
+    restart: "no"
+    ports:
+      - "3000:3000"
+
+    env_file:
+      - .env
+
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://streampulse:${DB_PASSWORD:-secret}@postgres:5432/streampulse
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      LOG_LEVEL: info
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-changeme}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    volumes:
+      - ./logs:/app/logs
+
+    networks:
+      - streampulse
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: streampulse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: streampulse
+      POSTGRES_USER: streampulse
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streampulse -d streampulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - streampulse
+
+  redis:
+    image: redis:7-alpine
+    container_name: streampulse-redis
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+    networks:
+      - streampulse
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    command: ["npx", "prisma", "migrate", "deploy"]
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - streampulse
+    restart: "no"
+
+volumes:
+  postgres_data:
+
+networks:
+  streampulse:
+    driver: bridge
